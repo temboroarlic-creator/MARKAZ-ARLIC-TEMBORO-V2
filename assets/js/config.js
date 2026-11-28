@@ -6,5 +6,8 @@
 window.MARKAZ_LIBRARY_CONFIG = {
   supabaseUrl: "ISI_PROJECT_URL_SUPABASE",
   supabaseAnonKey: "ISI_ANON_PUBLIC_KEY_SUPABASE",
-  maxFileSizeMB: 20
+  // Email tunggal yang diizinkan mengelola Referensi.
+  adminEmail: "temboroarlic@gmail.com",
+  maxFileSizeMB: 20,
+  maxCoverSizeMB: 5
 };

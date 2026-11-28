@@ -17,6 +17,7 @@ Uji di komputer: jalankan `python -m http.server` di folder ini, buka `http://lo
 | `assets/js/app.js` | aplikasi utama (halaman, kuis, game bawaan) | perubahan fitur |
 | `assets/js/games-hub.js` | katalog game & tombol layar penuh | game baru |
 | `assets/js/library.js`, `login.js`, `config.js` | perpustakaan, login, pengaturan | sesuai kebutuhan |
+| `supabase/library_setup.sql`, `SUPABASE_SETUP.md` | database, Storage, dan hak akses Superadmin Referensi | saat menghubungkan Supabase |
 | `assets/css/theme.css`, `assets/js/theme.js` | 4 tema + warna aksen + ukuran huruf + animasi (tombol "Tampilan" di header) | menambah/mengubah tema |
 | `assets/css/glass.css`, `glass-motion.css`, `assets/js/glass-motion.js` | tema "Kaca" (berat) — hanya dimuat bila dipilih | jarang |
 | `assets/css/*.css` lainnya | tampilan dasar | perubahan desain |
@@ -26,8 +27,8 @@ Ganti **hanya** berkas yang berubah di GitHub. Pengguna mengunduh ulang berkas i
 (sw.js memperbarui diam-diam dan menampilkan tombol "Muat ulang").
 `sw.js` tidak perlu diubah, kecuali logikanya diubah (naikkan `VERSION`).
 
-## Menambah buku PDF
-Lihat `books/README.md`: unggah PDF ke `books/`, tambahkan 1 blok di `data/books.json`.
+## Menambah referensi
+Untuk mode statis/GitHub Pages, lihat `books/README.md`. Untuk upload langsung melalui fitur Edit di Referensi (PDF + foto sampul) atau menautkan Google Drive, ikuti `SUPABASE_SETUP.md`.
 
 ## Mengubah login
 Buka `assets/js/login.js` (nama pengguna & password di bagian atas). Ini pembatas ringan, bukan keamanan sungguhan.

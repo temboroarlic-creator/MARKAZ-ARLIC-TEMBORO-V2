@@ -5,6 +5,9 @@
   const CFG=window.MARKAZ_LIBRARY_CONFIG||{};
   const BUCKET="teaching-references";
   const MAX_MB=Number(CFG.maxFileSizeMB)||20;
+  const MAX_COVER_MB=Number(CFG.maxCoverSizeMB)||5;
+  const ADMIN_EMAIL=String(CFG.adminEmail||"temboroarlic@gmail.com").trim().toLowerCase();
+  const COVER_BUCKET="teaching-reference-covers";
   const CONFIGURED=!!(CFG.supabaseUrl&&CFG.supabaseAnonKey&&
     !String(CFG.supabaseUrl).includes("ISI_")&&
     !String(CFG.supabaseAnonKey).includes("ISI_"));
@@ -109,6 +112,7 @@
     el.addEventListener("submit",handleSubmit);
     el.addEventListener("input",handleInput);
     el.addEventListener("change",handleChange);
+    el.addEventListener("error",e=>{if(e.target.matches(".mdl-cover-image"))e.target.remove();},true);
     el.addEventListener("keydown",e=>{if(e.key==="Escape")closeLibrary();});
     el.addEventListener("click",e=>{if(e.target===el)closeLibrary();});
   }
@@ -147,11 +151,11 @@
     await loadSDK();
     sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
     const result=await sb.auth.getSession();session=result.data?.session||null;
-    sb.auth.onAuthStateChange((_event,next)=>{session=next;});
+    sb.auth.onAuthStateChange((_event,next)=>{session=next;if(!next||String(next.user?.email||"").trim().toLowerCase()!==ADMIN_EMAIL)isSuperadmin=false;});
     return sb;
   }
   async function verifyAdmin(){
-    if(!session)return false;
+    if(!session||String(session.user?.email||"").trim().toLowerCase()!==ADMIN_EMAIL){isSuperadmin=false;return false;}
     const {data,error}=await sb.rpc("is_superadmin");
     if(error)throw error;
     isSuperadmin=!!data;
@@ -177,7 +181,7 @@
   async function loadPublicData(){
     const [catRes,refRes,setRes]=await Promise.all([
       sb.from("reference_categories").select("id,name,slug,sort_order").order("sort_order",{ascending:true}),
-      sb.from("teaching_references").select("id,title,description,category_id,marhalah,subject,cover_url,file_path,file_size,status,is_featured,sort_order,created_at,category:reference_categories(name)").eq("status","published").order("is_featured",{ascending:false}).order("sort_order",{ascending:true}).order("created_at",{ascending:false}),
+      sb.from("teaching_references").select("id,title,description,category_id,marhalah,subject,cover_url,cover_path,file_path,file_size,source_type,drive_id,status,is_featured,sort_order,created_at,category:reference_categories(name)").eq("status","published").order("is_featured",{ascending:false}).order("sort_order",{ascending:true}).order("created_at",{ascending:false}),
       sb.from("library_settings").select("id,title,description,layout").eq("id","main").maybeSingle()
     ]);
     if(catRes.error)throw catRes.error;if(refRes.error)throw refRes.error;
@@ -205,7 +209,7 @@
       out.innerHTML='<div class="mdl-empty" style="grid-column:1/-1">'+(CONFIGURED?"Belum ada dokumen yang dipublikasikan pada kategori ini.":"Belum ada buku di kategori ini. Unggah file PDF ke folder books/ di GitHub, lalu daftarkan di data/books.json.")+'</div>';
       return;
     }
-    out.innerHTML=list.map(r=>'<article class="mdl-ref-card"><div class="mdl-ref-cover">'+(r.cover_url?'<img src="'+esc(r.cover_url)+'" alt="" style="width:100%;height:100%;object-fit:cover">':icon("pdf"))+(r.is_featured?'<span class="mdl-tag" style="position:absolute;right:9px;top:9px">'+icon("star")+' Unggulan</span>':"")+'</div><div class="mdl-ref-body"><div class="mdl-ref-title">'+esc(r.title)+'</div><div class="mdl-ref-meta"><span class="mdl-tag">'+esc(r.category?.name||"Umum")+'</span>'+(r.marhalah?'<span>'+esc(r.marhalah)+'</span>':"")+'<span>'+bytes(r.file_size)+'</span></div><div class="mdl-ref-desc">'+esc(r.description||"Dokumen referensi pembelajaran.")+'</div><div class="mdl-ref-actions"><button class="mdl-btn mdl-btn-primary" data-action="preview" data-id="'+esc(r.id)+'">'+icon("book")+(r.ftype&&r.ftype!=="pdf"?" Buka":" Baca PDF")+'</button><button class="mdl-btn mdl-btn-soft" data-action="download" data-id="'+esc(r.id)+'">Unduh</button></div></div></article>').join("");
+    out.innerHTML=list.map(r=>'<article class="mdl-ref-card"><div class="mdl-ref-cover">'+icon("pdf")+(r.cover_url?'<img class="mdl-cover-image" src="'+esc(r.cover_url)+'" alt="Sampul '+esc(r.title)+'" loading="lazy">':"")+(r.is_featured?'<span class="mdl-tag mdl-cover-featured">'+icon("star")+' Unggulan</span>':"")+'</div><div class="mdl-ref-body"><div class="mdl-ref-title">'+esc(r.title)+'</div><div class="mdl-ref-meta"><span class="mdl-tag">'+esc(r.category?.name||"Umum")+'</span>'+(r.marhalah?'<span>'+esc(r.marhalah)+'</span>':"")+'<span>'+bytes(r.file_size)+'</span></div><div class="mdl-ref-desc">'+esc(r.description||"Dokumen referensi pembelajaran.")+'</div><div class="mdl-ref-actions"><button class="mdl-btn mdl-btn-primary" data-action="preview" data-id="'+esc(r.id)+'">'+icon("book")+(r.ftype&&r.ftype!=="pdf"?" Buka":" Baca PDF")+'</button><button class="mdl-btn mdl-btn-soft" data-action="download" data-id="'+esc(r.id)+'">Unduh</button></div></div></article>').join("");
   }
   async function signedUrl(ref,download){
     const {data,error}=await sb.storage.from(BUCKET).createSignedUrl(ref.file_path,3600,download?{download:true}:{});
@@ -215,11 +219,13 @@
     const ref=refs.find(r=>r.id===id);if(!ref)return;
     const pendingWindow=(download&&!STATIC)?window.open("about:blank","_blank"):null;
     try{
-      const drive=STATIC&&ref.drive_id;
-      const url=STATIC?(drive?"https://drive.google.com/file/d/"+ref.drive_id+"/preview":ref.file_path):await signedUrl(ref,download);
-      const openUrl=drive?"https://drive.google.com/file/d/"+ref.drive_id+"/view":url;
+      const drive=!!ref.drive_id&&(STATIC||ref.source_type==="drive"||!ref.file_path);
+      const drivePreview=drive?"https://drive.google.com/file/d/"+encodeURIComponent(ref.drive_id)+"/preview":"";
+      const driveView=drive?"https://drive.google.com/file/d/"+encodeURIComponent(ref.drive_id)+"/view":"";
+      const url=drive?drivePreview:(STATIC?ref.file_path:await signedUrl(ref,download));
+      const openUrl=drive?driveView:url;
+      if(download&&drive){const driveDownload="https://drive.google.com/uc?export=download&id="+encodeURIComponent(ref.drive_id);if(pendingWindow)pendingWindow.location.href=driveDownload;else window.open(driveDownload,"_blank","noopener");return;}
       if(download&&STATIC){
-        if(drive){window.open("https://drive.google.com/uc?export=download&id="+ref.drive_id,"_blank","noopener");return;}
         const a=document.createElement("a");a.href=url;a.download=(ref.title||"buku")+".pdf";document.body.appendChild(a);a.click();a.remove();return;}
       if(download){if(pendingWindow)pendingWindow.location.href=url;else toast("Izinkan pop-up browser untuk mengunduh PDF.");return;}
       activeView="preview";
@@ -228,12 +234,12 @@
   }
   function renderLogin(message){
     activeView="login";const c=modalContent();
-    c.innerHTML='<div class="mdl-login-wrap"><div class="mdl-login-mark">'+icon("settings")+'</div><div class="mdl-eyebrow">AREA TERBATAS</div><h2 class="mdl-h2">Login Superadmin</h2><p class="mdl-subtitle" style="margin-bottom:18px">Masuk untuk mengelola dokumen, kategori, dan tampilan perpustakaan.</p>'+(message?'<div class="mdl-notice" style="margin-bottom:13px">'+esc(message)+'</div>':"")+(CONFIGURED?'<form data-form="login"><div class="mdl-field-group"><label class="mdl-label">Email Superadmin</label><input class="mdl-field" name="email" type="email" required autocomplete="username" placeholder="admin@domain.com"></div><div class="mdl-field-group"><label class="mdl-label">Password</label><input class="mdl-field" name="password" type="password" required autocomplete="current-password" placeholder="Masukkan password"></div><button class="mdl-btn mdl-btn-primary" style="width:100%;margin-top:5px" type="submit">Masuk ke Dashboard</button></form>':'<div class="mdl-notice"><strong>Backend belum dikonfigurasi.</strong>Isi URL dan anon key Supabase pada MARKAZ_LIBRARY_CONFIG dan jalankan SQL instalasi terlebih dahulu.</div>')+'<button class="mdl-btn mdl-btn-soft" style="width:100%;margin-top:12px" data-action="back-public">Kembali ke referensi publik</button></div>';
+    c.innerHTML='<div class="mdl-login-wrap"><div class="mdl-login-mark">'+icon("settings")+'</div><div class="mdl-eyebrow">AREA TERBATAS</div><h2 class="mdl-h2">Login Superadmin</h2><p class="mdl-subtitle" style="margin-bottom:18px">Masuk untuk mengelola dokumen, kategori, dan tampilan perpustakaan.</p>'+(message?'<div class="mdl-notice" style="margin-bottom:13px">'+esc(message)+'</div>':"")+(CONFIGURED?'<form data-form="login"><div class="mdl-field-group"><label class="mdl-label">Email Superadmin</label><input class="mdl-field" name="email" type="email" required autocomplete="username" value="'+esc(ADMIN_EMAIL)+'" readonly></div><div class="mdl-field-group"><label class="mdl-label">Password</label><input class="mdl-field" name="password" type="password" required autocomplete="current-password" placeholder="Masukkan password"></div><button class="mdl-btn mdl-btn-primary" style="width:100%;margin-top:5px" type="submit">Masuk ke Dashboard</button></form>':'<div class="mdl-notice"><strong>Backend belum dikonfigurasi.</strong>Isi URL dan anon key Supabase pada MARKAZ_LIBRARY_CONFIG dan jalankan SQL instalasi terlebih dahulu.</div>')+'<button class="mdl-btn mdl-btn-soft" style="width:100%;margin-top:12px" data-action="back-public">Kembali ke referensi publik</button></div>';
   }
   async function loadAdminData(){
     const [catRes,refRes,setRes]=await Promise.all([
       sb.from("reference_categories").select("id,name,slug,sort_order").order("sort_order",{ascending:true}),
-      sb.from("teaching_references").select("id,title,description,category_id,marhalah,subject,cover_url,file_path,file_size,status,is_featured,sort_order,created_at,category:reference_categories(name)").order("created_at",{ascending:false}),
+      sb.from("teaching_references").select("id,title,description,category_id,marhalah,subject,cover_url,cover_path,file_path,file_size,source_type,drive_id,status,is_featured,sort_order,created_at,category:reference_categories(name)").order("created_at",{ascending:false}),
       sb.from("library_settings").select("id,title,description,layout").eq("id","main").maybeSingle()
     ]);
     if(catRes.error)throw catRes.error;if(refRes.error)throw refRes.error;
@@ -253,48 +259,89 @@
     const c=modalContent();if(!c)return;activeView="admin";
     const published=refs.filter(r=>r.status==="published").length;
     const used=refs.reduce((n,r)=>n+(Number(r.file_size)||0),0);
-    c.innerHTML='<div class="mdl-intro"><div><div class="mdl-eyebrow">PANEL PENGELOLAAN</div><h2 class="mdl-h2">Admin Center</h2><div class="mdl-subtitle">Kelola referensi mengajar, kategori, dan tampilan perpustakaan.</div></div><button class="mdl-btn mdl-btn-soft" data-action="logout">'+icon("logout")+' Keluar</button></div>'+
+    const source=editing?.source_type==="drive"||editing?.drive_id?"drive":"upload";
+    const currentCover=editing?.cover_url?'<div class="mdl-current-cover"><img src="'+esc(editing.cover_url)+'" alt="Sampul saat ini"><span>Sampul saat ini</span></div>':"";
+    const driveValue=editing?.drive_id?"https://drive.google.com/file/d/"+editing.drive_id+"/view":"";
+    const currentPdf=editing?(source==="drive"?'<div class="mdl-file-hint">PDF saat ini menggunakan Google Drive.</div>':(editing.file_path?'<div class="mdl-file-hint">PDF tersimpan: '+esc(editing.file_path.split("/").pop())+'</div>':"")):"";
+    c.innerHTML='<div class="mdl-intro"><div><div class="mdl-eyebrow">PANEL PENGELOLAAN</div><h2 class="mdl-h2">Admin Center</h2><div class="mdl-subtitle">Pengelolaan referensi khusus '+esc(ADMIN_EMAIL)+'.</div></div><button class="mdl-btn mdl-btn-soft" data-action="logout">'+icon("logout")+' Keluar</button></div>'+
     '<div class="mdl-admin-stats"><div class="mdl-stat">'+icon("pdf")+'<div class="mdl-stat-num">'+refs.length+'</div><div class="mdl-stat-label">Total dokumen</div></div><div class="mdl-stat">'+icon("book")+'<div class="mdl-stat-num">'+published+'</div><div class="mdl-stat-label">Terpublikasi</div></div><div class="mdl-stat">'+icon("folder")+'<div class="mdl-stat-num">'+categories.length+'</div><div class="mdl-stat-label">Kategori</div></div><div class="mdl-stat">'+icon("upload")+'<div class="mdl-stat-num">'+bytes(used)+'</div><div class="mdl-stat-label">Total ukuran file</div></div></div>'+
-    '<div class="mdl-admin-grid"><section class="mdl-panel"><h3>'+(editing?"Edit referensi":"Upload referensi PDF")+'</h3><form data-form="reference" data-edit-id="'+esc(editing?.id||"")+'"><div class="mdl-field-group"><label class="mdl-label">Judul dokumen *</label><input class="mdl-field" name="title" required maxlength="180" value="'+esc(editing?.title||"")+'" placeholder="Contoh: Modul Pembelajaran Nahwu"></div><div class="mdl-field-group"><label class="mdl-label">Deskripsi</label><textarea class="mdl-field" name="description" rows="3" placeholder="Ringkasan isi dan kegunaan dokumen">'+esc(editing?.description||"")+'</textarea></div><div class="mdl-field-group"><label class="mdl-label">Kategori</label><select class="mdl-field" name="category_id"><option value="">Pilih kategori</option>'+categories.map(cat=>'<option value="'+esc(cat.id)+'" '+(editing?.category_id===cat.id?"selected":"")+'>'+esc(cat.name)+'</option>').join("")+'</select></div><div class="mdl-admin-grid" style="gap:9px"><div class="mdl-field-group"><label class="mdl-label">Marhalah</label><input class="mdl-field" name="marhalah" value="'+esc(editing?.marhalah||"")+'" placeholder="Tamhidi / Mutawassith"></div><div class="mdl-field-group"><label class="mdl-label">Mata pelajaran</label><input class="mdl-field" name="subject" value="'+esc(editing?.subject||"")+'" placeholder="Nahwu / Sharaf"></div></div><div class="mdl-field-group"><label class="mdl-label">File PDF '+(editing?"(kosongkan jika tidak diganti":"*")+'</label><input class="mdl-field" name="pdf" type="file" accept="application/pdf,.pdf" '+(editing?"":"required")+'></div><div class="mdl-field-group"><label class="mdl-label">URL gambar sampul (opsional)</label><input class="mdl-field" name="cover_url" type="url" value="'+esc(editing?.cover_url||"")+'" placeholder="https://..."></div><div class="mdl-field-group"><label class="mdl-label">Urutan tampilan</label><input class="mdl-field" name="sort_order" type="number" value="'+esc(editing?.sort_order??0)+'"></div><label class="mdl-check"><input type="checkbox" name="featured" '+(editing?.is_featured?"checked":"")+'> Jadikan referensi unggulan</label><label class="mdl-check"><input type="checkbox" name="published" '+(editing?.status==="published"?"checked":"")+'> Publikasikan agar dapat dibaca semua pengguna</label><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="mdl-btn mdl-btn-primary" type="submit">'+icon("upload")+(editing?"Simpan perubahan":"Upload PDF")+'</button>'+(editing?'<button class="mdl-btn mdl-btn-soft" type="button" data-action="cancel-edit">Batal</button>':"")+'</div></form></section>'+
+    '<div class="mdl-admin-grid"><section class="mdl-panel"><h3>'+(editing?"Edit referensi":"Tambah referensi")+'</h3><form data-form="reference" data-edit-id="'+esc(editing?.id||"")+'"><div class="mdl-field-group"><label class="mdl-label">Judul dokumen *</label><input class="mdl-field" name="title" required maxlength="180" value="'+esc(editing?.title||"")+'" placeholder="Contoh: Modul Pembelajaran Nahwu"></div><div class="mdl-field-group"><label class="mdl-label">Deskripsi</label><textarea class="mdl-field" name="description" rows="3" placeholder="Ringkasan isi dan kegunaan dokumen">'+esc(editing?.description||"")+'</textarea></div><div class="mdl-field-group"><label class="mdl-label">Kategori</label><select class="mdl-field" name="category_id"><option value="">Pilih kategori</option>'+categories.map(cat=>'<option value="'+esc(cat.id)+'" '+(editing?.category_id===cat.id?"selected":"")+'>'+esc(cat.name)+'</option>').join("")+'</select></div><div class="mdl-admin-grid mdl-admin-grid-fields" style="gap:9px"><div class="mdl-field-group"><label class="mdl-label">Marhalah</label><input class="mdl-field" name="marhalah" value="'+esc(editing?.marhalah||"")+'" placeholder="Tamhidi / Mutawassith"></div><div class="mdl-field-group"><label class="mdl-label">Mata pelajaran</label><input class="mdl-field" name="subject" value="'+esc(editing?.subject||"")+'" placeholder="Nahwu / Sharaf"></div></div>'+
+    '<div class="mdl-field-group"><label class="mdl-label">Foto sampul (JPG, PNG, WEBP · maks. '+MAX_COVER_MB+' MB)</label><input class="mdl-field" name="cover" type="file" accept="image/jpeg,image/png,image/webp">'+currentCover+'<small class="mdl-help">'+(editing?.cover_url?"Pilih foto baru jika ingin mengganti sampul yang sekarang.":"Unggah foto sampul agar gambar tampil pada kartu referensi.")+'</small></div>'+
+    '<div class="mdl-field-group"><label class="mdl-label">Sumber dokumen PDF *</label><select class="mdl-field" name="pdf_source"><option value="upload" '+(source==="upload"?"selected":"")+'>Upload PDF langsung dari perangkat</option><option value="drive" '+(source==="drive"?"selected":"")+'>Gunakan Google Drive</option></select></div>'+
+    '<div class="mdl-source-panel" data-source-panel="upload" '+(source==="upload"?"":"hidden")+'><div class="mdl-field-group"><label class="mdl-label">File PDF '+(editing&&source==="upload"?"(kosongkan jika tidak diganti":"*")+'</label><input class="mdl-field" name="pdf" type="file" accept="application/pdf,.pdf">'+(source==="upload"?currentPdf:"")+'<small class="mdl-help">PDF maksimal '+MAX_MB+' MB. File disimpan di Supabase Storage.</small></div></div>'+
+    '<div class="mdl-source-panel" data-source-panel="drive" '+(source==="drive"?"":"hidden")+'><div class="mdl-field-group"><label class="mdl-label">Link atau ID Google Drive *</label><input class="mdl-field" name="drive_url" type="text" value="'+esc(driveValue)+'" placeholder="https://drive.google.com/file/d/.../view"><small class="mdl-help">Atur akses file Google Drive menjadi "Siapa saja yang memiliki link" agar pengguna dapat membacanya.</small></div></div>'+
+    '<div class="mdl-field-group"><label class="mdl-label">Urutan tampilan</label><input class="mdl-field" name="sort_order" type="number" value="'+esc(editing?.sort_order??0)+'"></div><label class="mdl-check"><input type="checkbox" name="featured" '+(editing?.is_featured?"checked":"")+'> Jadikan referensi unggulan</label><label class="mdl-check"><input type="checkbox" name="published" '+(editing?.status==="published"?"checked":"")+'> Publikasikan agar dapat dibaca semua pengguna</label><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="mdl-btn mdl-btn-primary" type="submit">'+icon("upload")+(editing?"Simpan perubahan":"Simpan referensi")+'</button>'+(editing?'<button class="mdl-btn mdl-btn-soft" type="button" data-action="cancel-edit">Batal</button>':"")+'</div></form></section>'+
     '<section class="mdl-panel"><h3>Pengaturan tampilan publik</h3><form data-form="settings"><div class="mdl-field-group"><label class="mdl-label">Judul pusat referensi</label><input class="mdl-field" name="title" value="'+esc(settings.title)+'" required></div><div class="mdl-field-group"><label class="mdl-label">Deskripsi beranda</label><textarea class="mdl-field" name="description" rows="3">'+esc(settings.description)+'</textarea></div><div class="mdl-field-group"><label class="mdl-label">Tampilan default</label><select class="mdl-field" name="layout"><option value="grid" '+(settings.layout!=="list"?"selected":"")+'>Kartu / Grid</option><option value="list" '+(settings.layout==="list"?"selected":"")+'>Daftar / List</option></select></div><button class="mdl-btn mdl-btn-primary" type="submit">'+icon("settings")+' Simpan pengaturan</button></form><div class="mdl-section-title"><h3>Kelola kategori</h3></div><form data-form="category" style="display:flex;gap:7px"><input class="mdl-field" name="name" required placeholder="Nama kategori baru"><button class="mdl-btn mdl-btn-primary" type="submit">Tambah</button></form><div class="mdl-admin-list">'+categories.map(cat=>'<div class="mdl-admin-row"><div class="mdl-admin-row-main"><div class="mdl-admin-row-title">'+esc(cat.name)+'</div></div><button class="mdl-mini-btn mdl-mini-danger" data-action="delete-category" data-id="'+esc(cat.id)+'">Hapus</button></div>').join("")+'</div></section></div>'+
-    '<div class="mdl-section-title"><h3>Semua dokumen</h3><span class="mdl-subtitle">'+refs.length+' dokumen</span></div><div class="mdl-admin-list">'+(refs.length?refs.map(r=>'<div class="mdl-admin-row"><div class="mdl-admin-row-main"><div class="mdl-admin-row-title">'+esc(r.title)+'</div><div class="mdl-admin-row-meta">'+esc(r.category?.name||"Tanpa kategori")+' · '+bytes(r.file_size)+' · <span class="mdl-status '+(r.status==="published"?"mdl-status-published":"mdl-status-draft")+'">'+(r.status==="published"?"Terpublikasi":"Draft")+'</span>'+(r.is_featured?" · Unggulan":"")+'</div></div><div class="mdl-row-actions"><button class="mdl-mini-btn" data-action="edit" data-id="'+esc(r.id)+'">Edit</button><button class="mdl-mini-btn" data-action="toggle-publish" data-id="'+esc(r.id)+'">'+(r.status==="published"?"Jadikan draft":"Publikasikan")+'</button><button class="mdl-mini-btn" data-action="toggle-featured" data-id="'+esc(r.id)+'">'+(r.is_featured?"Lepas unggulan":"Unggulkan")+'</button><button class="mdl-mini-btn mdl-mini-danger" data-action="delete-ref" data-id="'+esc(r.id)+'">Hapus</button></div></div>').join(""):'<div class="mdl-empty">Belum ada dokumen. Upload PDF pertama untuk memulai.</div>')+'</div>';
+    '<div class="mdl-section-title"><h3>Semua dokumen</h3><span class="mdl-subtitle">'+refs.length+' dokumen</span></div><div class="mdl-admin-list">'+(refs.length?refs.map(r=>'<div class="mdl-admin-row"><div class="mdl-admin-row-main"><div class="mdl-admin-row-title">'+esc(r.title)+'</div><div class="mdl-admin-row-meta">'+esc(r.category?.name||"Tanpa kategori")+' · '+(r.source_type==="drive"||r.drive_id?"Google Drive":bytes(r.file_size))+' · <span class="mdl-status '+(r.status==="published"?"mdl-status-published":"mdl-status-draft")+'">'+(r.status==="published"?"Terpublikasi":"Draft")+'</span>'+(r.is_featured?" · Unggulan":"")+'</div></div><div class="mdl-row-actions"><button class="mdl-mini-btn" data-action="edit" data-id="'+esc(r.id)+'">Edit</button><button class="mdl-mini-btn" data-action="toggle-publish" data-id="'+esc(r.id)+'">'+(r.status==="published"?"Jadikan draft":"Publikasikan")+'</button><button class="mdl-mini-btn" data-action="toggle-featured" data-id="'+esc(r.id)+'">'+(r.is_featured?"Lepas unggulan":"Unggulkan")+'</button><button class="mdl-mini-btn mdl-mini-danger" data-action="delete-ref" data-id="'+esc(r.id)+'">Hapus</button></div></div>').join(""):'<div class="mdl-empty">Belum ada dokumen. Tambahkan referensi pertama.</div>')+'</div>';
   }
   async function logActivity(action,referenceId,details){
     try{await sb.from("admin_activity_logs").insert({actor_id:session.user.id,action,reference_id:referenceId||null,details:details||{}});}catch(_){}
   }
   async function uploadReference(form){
+    if(!isSuperadmin||String(session?.user?.email||"").trim().toLowerCase()!==ADMIN_EMAIL)throw new Error("Akses ditolak. Hanya Superadmin yang dapat mengelola referensi.");
     const fd=new FormData(form),id=form.dataset.editId||"",old=refs.find(r=>r.id===id);
-    const file=fd.get("pdf");
-    if(file&&file.size){
-      if(file.type!=="application/pdf"&&!file.name.toLowerCase().endsWith(".pdf"))throw new Error("File harus berformat PDF.");
-      if(file.size>MAX_MB*1024*1024)throw new Error("Ukuran PDF melebihi batas "+MAX_MB+" MB.");
-    }else if(!old){throw new Error("Pilih file PDF terlebih dahulu.");}
-    let filePath=old?.file_path||null,newPath=null;
-    if(file&&file.size){
-      const safeName=file.name.toLowerCase().replace(/[^a-z0-9._-]+/g,"-").slice(-90);
-      newPath="documents/"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2))+"-"+safeName;
-      const up=await sb.storage.from(BUCKET).upload(newPath,file,{contentType:"application/pdf",upsert:false});
-      if(up.error)throw up.error;filePath=newPath;
+    const source=fd.get("pdf_source")==="drive"?"drive":"upload";
+    const file=fd.get("pdf"),cover=fd.get("cover");
+    if(cover&&cover.size){
+      const allowed=["image/jpeg","image/png","image/webp"];
+      if(!allowed.includes(cover.type))throw new Error("Foto sampul harus JPG, PNG, atau WEBP.");
+      if(cover.size>MAX_COVER_MB*1024*1024)throw new Error("Ukuran foto sampul melebihi batas "+MAX_COVER_MB+" MB.");
     }
-    const payload={title:fd.get("title").trim(),description:fd.get("description").trim(),category_id:fd.get("category_id")||null,marhalah:fd.get("marhalah").trim(),subject:fd.get("subject").trim(),cover_url:fd.get("cover_url").trim()||null,sort_order:Number(fd.get("sort_order")||0),file_path:filePath,file_size:file&&file.size?file.size:(old?.file_size||0),status:fd.get("published")==="on"?"published":"draft",is_featured:fd.get("featured")==="on",updated_at:new Date().toISOString()};
+    let filePath=old?.file_path||null,driveIdValue=null,newPdfPath=null;
+    let coverPath=old?.cover_path||null,coverUrl=old?.cover_url||null,newCoverPath=null;
+    if(source==="drive"){
+      driveIdValue=driveId(fd.get("drive_url"));
+      if(!driveIdValue)throw new Error("Masukkan link Google Drive yang valid atau ID file Drive.");
+      filePath=null;
+    }else{
+      if(file&&file.size){
+        if(file.type!=="application/pdf"&&!file.name.toLowerCase().endsWith(".pdf"))throw new Error("File dokumen harus berformat PDF.");
+        if(file.size>MAX_MB*1024*1024)throw new Error("Ukuran PDF melebihi batas "+MAX_MB+" MB.");
+        const safeName=file.name.toLowerCase().replace(/[^a-z0-9._-]+/g,"-").slice(-90);
+        newPdfPath="documents/"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2))+"-"+safeName;
+        const up=await sb.storage.from(BUCKET).upload(newPdfPath,file,{contentType:"application/pdf",upsert:false});
+        if(up.error)throw up.error;filePath=newPdfPath;
+      }else if(!old||old.source_type==="drive"||old.drive_id||!old.file_path){
+        throw new Error("Pilih file PDF terlebih dahulu untuk sumber Upload langsung.");
+      }
+    }
+    if(cover&&cover.size){
+      const ext=cover.type==="image/png"?"png":cover.type==="image/webp"?"webp":"jpg";
+      newCoverPath="covers/"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2))+"."+ext;
+      const up=await sb.storage.from(COVER_BUCKET).upload(newCoverPath,cover,{contentType:cover.type,upsert:false});
+      if(up.error){if(newPdfPath)await sb.storage.from(BUCKET).remove([newPdfPath]);throw up.error;}
+      const pub=sb.storage.from(COVER_BUCKET).getPublicUrl(newCoverPath);
+      coverPath=newCoverPath;coverUrl=pub.data?.publicUrl||null;
+    }
+    const payload={title:fd.get("title").trim(),description:fd.get("description").trim(),category_id:fd.get("category_id")||null,marhalah:fd.get("marhalah").trim(),subject:fd.get("subject").trim(),cover_url:coverUrl,cover_path:coverPath,file_path:filePath,file_size:source==="drive"?0:(file&&file.size?file.size:(old?.file_size||0)),source_type:source,drive_id:driveIdValue,sort_order:Number(fd.get("sort_order")||0),status:fd.get("published")==="on"?"published":"draft",is_featured:fd.get("featured")==="on",updated_at:new Date().toISOString()};
     let result;
     if(old)result=await sb.from("teaching_references").update(payload).eq("id",id);
     else result=await sb.from("teaching_references").insert(payload);
     if(result.error){
-      if(newPath)await sb.storage.from(BUCKET).remove([newPath]);
+      if(newPdfPath)await sb.storage.from(BUCKET).remove([newPdfPath]);
+      if(newCoverPath)await sb.storage.from(COVER_BUCKET).remove([newCoverPath]);
       throw result.error;
     }
-    if(old&&newPath&&old.file_path)await sb.storage.from(BUCKET).remove([old.file_path]);
-    await logActivity(old?"update_reference":"upload_reference",id||null,{title:payload.title});
-    editing=null;await loadAdminData();drawAdmin();toast(old?"Referensi berhasil diperbarui.":"PDF berhasil diunggah.");
+    if(old?.file_path&&(source==="drive"||newPdfPath))await sb.storage.from(BUCKET).remove([old.file_path]);
+    if(old?.cover_path&&newCoverPath)await sb.storage.from(COVER_BUCKET).remove([old.cover_path]);
+    await logActivity(old?"update_reference":"upload_reference",id||null,{title:payload.title,source_type:source,cover_uploaded:!!newCoverPath,pdf_uploaded:!!newPdfPath});
+    editing=null;await loadAdminData();drawAdmin();toast(old?"Referensi berhasil diperbarui.":"Referensi berhasil ditambahkan.");
+  }
+  function syncSourceFields(form){
+    if(!form)return;
+    const source=form.querySelector('[name="pdf_source"]')?.value||"upload";
+    form.querySelectorAll("[data-source-panel]").forEach(panel=>{panel.hidden=panel.dataset.sourcePanel!==source;});
   }
   async function handleSubmit(e){
     const form=e.target.closest("form[data-form]");if(!form)return;
     e.preventDefault();
     const type=form.dataset.form;
     try{
+      if(type!=="login"&&(!isSuperadmin||String(session?.user?.email||"").trim().toLowerCase()!==ADMIN_EMAIL))throw new Error("Akses ditolak. Silakan login sebagai Superadmin.");
       if(type==="login"){
-        const fd=new FormData(form);const {data,error}=await sb.auth.signInWithPassword({email:fd.get("email"),password:fd.get("password")});
+        const fd=new FormData(form),loginEmail=String(fd.get("email")||"").trim().toLowerCase();
+        if(loginEmail!==ADMIN_EMAIL)throw new Error("Akses ditolak. Login hanya diizinkan untuk "+ADMIN_EMAIL+".");
+        const {data,error}=await sb.auth.signInWithPassword({email:loginEmail,password:fd.get("password")});
         if(error)throw error;session=data.session;
         if(!await verifyAdmin()){await sb.auth.signOut();session=null;throw new Error("Akun ini belum terdaftar sebagai Superadmin.");}
         await renderAdmin();toast("Login Superadmin berhasil.");
@@ -317,6 +364,7 @@
     if(btn.dataset.category){activeCategory=btn.dataset.category;drawPublic();return;}
     const action=btn.dataset.action,id=btn.dataset.id;
     try{
+      if(["logout","cancel-edit","edit","toggle-publish","toggle-featured","delete-ref","delete-category"].includes(action)&&(!isSuperadmin||String(session?.user?.email||"").trim().toLowerCase()!==ADMIN_EMAIL))throw new Error("Akses ditolak. Silakan login sebagai Superadmin.");
       if(action==="close")closeLibrary();
       else if(action==="admin-entry"){
         if(!CONFIGURED){renderLogin("Backend belum dikonfigurasi. Ikuti panduan setup yang disertakan.");return;}
@@ -340,6 +388,7 @@
         const ref=refs.find(r=>r.id===id);if(!ref||!confirm('Hapus referensi "'+ref.title+'"?'))return;
         const {error}=await sb.from("teaching_references").delete().eq("id",id);if(error)throw error;
         if(ref.file_path)await sb.storage.from(BUCKET).remove([ref.file_path]);
+        if(ref.cover_path)await sb.storage.from(COVER_BUCKET).remove([ref.cover_path]);
         await logActivity("delete_reference",id,{title:ref.title});editing=null;await loadAdminData();drawAdmin();toast("Referensi dihapus.");
       }else if(action==="delete-category"){
         const cat=categories.find(x=>x.id===id);if(!cat||!confirm('Hapus kategori "'+cat.name+'"?'))return;
@@ -353,6 +402,7 @@
   }
   function handleChange(e){
     if(e.target.id==="mdl-search"){searchTerm=e.target.value;drawPublic();}
+    if(e.target.matches('select[name="pdf_source"]'))syncSourceFields(e.target.form);
   }
   function mountHomeAndNav(){
     const dock=$(".ios-glass-dock-inner",ROOT);

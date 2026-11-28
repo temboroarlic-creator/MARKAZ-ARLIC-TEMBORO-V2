@@ -4,7 +4,7 @@
    - Berkas lain (css, js, data pelajaran, game, gambar, audio): tampil cepat dari cache, lalu diperbarui diam-diam.
      Jadi saat Anda mengganti satu berkas di GitHub, hanya berkas itu yang diunduh ulang.
    Naikkan VERSION hanya jika Anda mengubah isi sw.js ini atau ingin mengosongkan seluruh cache pengguna. */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = 'markaz-lughoh-' + VERSION;
 const CORE = [
   "./",

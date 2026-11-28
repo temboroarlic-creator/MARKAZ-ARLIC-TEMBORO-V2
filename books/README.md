@@ -35,3 +35,7 @@ otomatis (kategori "Umum", judul dari nama file). Bila situs memakai domain send
 `"githubRepo": "namaakun/namarepo"` pada bagian `settings` di `data/books.json`.
 
 Batas ukuran file lewat tampilan web GitHub: 25 MB per file (lewat Git/GitHub Desktop: 100 MB).
+
+
+## Menambah dari dalam aplikasi (Supabase)
+Jika Supabase sudah dihubungkan, Superadmin dapat menambahkan atau mengedit referensi langsung melalui Admin Center pada menu Referensi. Pilih Upload PDF langsung atau Google Drive, lalu unggah foto sampul. Petunjuk lengkap ada di `../SUPABASE_SETUP.md`.
