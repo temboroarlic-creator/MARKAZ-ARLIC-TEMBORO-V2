@@ -6,5 +6,5 @@
 */
 window.MARKAZ_LIBRARY_CONFIG = {
   catalogUrl: "https://script.google.com/macros/s/AKfycbyqPKkvogt1QhLS8HRcgYGqpmrgHK4itk93ykGLwlaJ4SjR1CsMURqS2pcS5phrGUqv/exec",
-  adminUrl: "https://script.google.com/macros/s/AKfycbxFpZEK36JMbZJIWqo4rIbFE7zM0uwxftZAU_wYip1t6yNcBzkJRu7zQ-pJ5ryh5TMKIw/exec"
+  adminUrl: "https://script.google.com/macros/s/AKfycbzxjG4dVHdakLvPujg1kR7Tdltw3U96cTqbRFsW7O-Do13rrcpetRPRiISMxu3wLDbSBQ/exec"
 };
