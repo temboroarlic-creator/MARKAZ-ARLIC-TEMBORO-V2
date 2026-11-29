@@ -1,13 +1,10 @@
 /*
-  KONFIGURASI BACKEND:
-  Isi setelah proyek Supabase dibuat. Gunakan Project URL dan anon/public key.
-  JANGAN pernah memasukkan service_role key ke file HTML.
+  KONFIGURASI PERPUSTAKAAN (Google Drive + Apps Script). Lihat apps-script/PANDUAN.md.
+  catalogUrl : link /exec dari skrip KATALOG (publik, hanya baca).
+  adminUrl   : link /exec dari skrip ADMIN (hanya bisa dibuka temboroarlic@gmail.com).
+  Selama masih kosong, daftar buku dibaca dari data/books.json.
 */
 window.MARKAZ_LIBRARY_CONFIG = {
-  supabaseUrl: "ISI_PROJECT_URL_SUPABASE",
-  supabaseAnonKey: "ISI_ANON_PUBLIC_KEY_SUPABASE",
-  // Email tunggal yang diizinkan mengelola Referensi.
-  adminEmail: "temboroarlic@gmail.com",
-  maxFileSizeMB: 20,
-  maxCoverSizeMB: 5
+  catalogUrl: "",
+  adminUrl: ""
 };
