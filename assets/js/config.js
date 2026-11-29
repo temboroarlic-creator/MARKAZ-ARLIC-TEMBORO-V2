@@ -5,6 +5,6 @@
   Selama masih kosong, daftar buku dibaca dari data/books.json.
 */
 window.MARKAZ_LIBRARY_CONFIG = {
-  catalogUrl: "",
-  adminUrl: ""
+  catalogUrl: "https://script.google.com/macros/s/KODE_KATALOG/exec",
+  adminUrl: "https://script.google.com/macros/s/KODE_ADMIN/exec"
 };
