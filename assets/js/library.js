@@ -131,7 +131,7 @@
     if($("#mdl-backdrop"))return;
     const el=document.createElement("div");
     el.id="mdl-backdrop";el.className="mdl-backdrop";el.hidden=true;
-    el.innerHTML='<section class="mdl-window" role="dialog" aria-modal="true" aria-label="Markaz Digital Library"><header class="mdl-header"><div class="mdl-brand"><div class="mdl-brand-mark">'+icon("book")+'</div><div><div class="mdl-brand-title">MARKAZ DIGITAL LIBRARY</div><div class="mdl-brand-sub">Pusat Referensi Mengajar · Markaz Lughoh Temboro</div></div></div><div class="mdl-header-actions">'+(ADMIN_URL?'<a class="mdl-btn mdl-btn-soft" href="'+esc(ADMIN_URL)+'" target="_blank" rel="noopener">Superadmin</a>':"")+'<button class="mdl-icon-btn" data-action="close" type="button" aria-label="Tutup">'+icon("close")+'</button></div></header><main class="mdl-content" id="mdl-content"></main><footer class="mdl-footer">Markaz Lughoh Temboro · Digital Library · Akses referensi publik</footer></section>';
+    el.innerHTML='<section class="mdl-window" role="dialog" aria-modal="true" aria-label="Markaz Digital Library"><header class="mdl-header"><div class="mdl-brand"><div class="mdl-brand-mark">'+icon("book")+'</div><div><div class="mdl-brand-title">MARKAZ DIGITAL LIBRARY</div><div class="mdl-brand-sub">Pusat Referensi Mengajar · Markaz Lughoh Temboro</div></div></div><div class="mdl-header-actions">'+(ADMIN_URL?'<button class="mdl-btn mdl-btn-soft" data-action="admin-login" type="button">Superadmin</button>':"")+'<button class="mdl-icon-btn" data-action="close" type="button" aria-label="Tutup">'+icon("close")+'</button></div></header><main class="mdl-content" id="mdl-content"></main><footer class="mdl-footer">Markaz Lughoh Temboro · Digital Library · Akses referensi publik</footer></section>';
     document.body.appendChild(el);
     el.addEventListener("click",handleClick);
     el.addEventListener("input",handleInput);
@@ -207,12 +207,20 @@
     activeView="preview";
     modalContent().innerHTML='<div class="mdl-intro"><div><div class="mdl-eyebrow">PRATINJAU DOKUMEN</div><h2 class="mdl-h2">'+esc(ref.title)+'</h2><div class="mdl-subtitle">'+esc(ref.category?.name||"Referensi")+' · '+bytes(ref.file_size)+'</div></div><div class="mdl-header-actions"><a class="mdl-btn mdl-btn-soft" href="'+esc(openUrl)+'" target="_blank" rel="noopener">Buka di tab baru</a><button class="mdl-btn mdl-btn-soft" data-action="download" data-id="'+esc(id)+'">Unduh</button><button class="mdl-btn mdl-btn-soft" data-action="back-public">Kembali</button></div></div><iframe class="mdl-pdf-view" title="Pratinjau dokumen" src="'+esc(url)+'"></iframe>';
   }
+  // Tidak ada kolom password di situs: password hanya diketik di halaman resmi Google.
+  function renderAdminLogin(){
+    const c=modalContent();if(!c||!ADMIN_URL)return;
+    activeView="login";
+    const google="https://accounts.google.com/AccountChooser?continue="+encodeURIComponent(ADMIN_URL);
+    c.innerHTML='<div class="mdl-login-wrap"><div class="mdl-login-mark">'+icon("settings")+'</div><div class="mdl-eyebrow">AREA TERBATAS</div><h2 class="mdl-h2">Login Superadmin</h2><p class="mdl-subtitle" style="margin-bottom:18px">Hanya akun superadmin yang dapat membuka panel. Pilih akun di halaman Google; password diketik di sana.</p><a class="mdl-btn mdl-btn-primary" style="width:100%;justify-content:center;text-decoration:none" href="'+esc(google)+'" target="_blank" rel="noopener">Masuk dengan Google</a><button class="mdl-btn mdl-btn-soft" type="button" style="width:100%;margin-top:12px" data-action="back-public">Kembali ke referensi</button></div>';
+  }
   function handleClick(e){
     const btn=e.target.closest("[data-action],[data-category]");if(!btn)return;
     if(btn.hasAttribute("data-category")){activeCategory=btn.getAttribute("data-category");drawPublic();return;}
     const action=btn.dataset.action,id=btn.dataset.id;
     if(action==="close")closeLibrary();
     else if(action==="back-public")renderPublic();
+    else if(action==="admin-login")renderAdminLogin();
     else if(action==="layout-grid"||action==="layout-list"){settings.layout=action==="layout-list"?"list":"grid";drawPublic();}
     else if(action==="preview")previewRef(id,false);
     else if(action==="download")previewRef(id,true);
@@ -237,8 +245,9 @@
       const grid=inner&&$("div.grid.w-full",inner);
       if(grid&&!$(".mdl-home-section",inner)){
         const section=document.createElement("section");section.className="mdl-home-section";
-        section.innerHTML='<div class="mdl-home-card"><div class="mdl-home-card-main"><div class="mdl-kicker">'+icon("book")+' DIGITAL KNOWLEDGE CENTER</div><h2 class="mdl-home-title">Kumpulan Referensi Mengajar</h2><p class="mdl-home-desc">Pusat bahan ajar, modul, buku, dan referensi pembelajaran Markaz Lughoh Temboro. Temukan dokumen yang dibutuhkan dalam satu tempat.</p></div><div class="mdl-home-actions"><button type="button" class="mdl-btn mdl-btn-primary" data-mdl-open>'+icon("book")+' Buka Perpustakaan</button>'+(ADMIN_URL?'<a class="mdl-btn mdl-btn-soft" href="'+esc(ADMIN_URL)+'" target="_blank" rel="noopener">'+icon("settings")+' Superadmin</a>':"")+'</div></div>';
+        section.innerHTML='<div class="mdl-home-card"><div class="mdl-home-card-main"><div class="mdl-kicker">'+icon("book")+' DIGITAL KNOWLEDGE CENTER</div><h2 class="mdl-home-title">Kumpulan Referensi Mengajar</h2><p class="mdl-home-desc">Pusat bahan ajar, modul, buku, dan referensi pembelajaran Markaz Lughoh Temboro. Temukan dokumen yang dibutuhkan dalam satu tempat.</p></div><div class="mdl-home-actions"><button type="button" class="mdl-btn mdl-btn-primary" data-mdl-open>'+icon("book")+' Buka Perpustakaan</button>'+(ADMIN_URL?'<button type="button" class="mdl-btn mdl-btn-soft" data-mdl-admin>'+icon("settings")+' Superadmin</button>':"")+'</div></div>';
         grid.insertAdjacentElement("afterend",section);
+        section.querySelector("[data-mdl-admin]")?.addEventListener("click",()=>{openLibrary();renderAdminLogin();});
       }
     }
   }
