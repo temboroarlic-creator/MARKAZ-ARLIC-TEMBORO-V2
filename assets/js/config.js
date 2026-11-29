@@ -6,5 +6,5 @@
 */
 window.MARKAZ_LIBRARY_CONFIG = {
   catalogUrl: "https://script.google.com/macros/s/KODE_KATALOG/exec",
-  adminUrl: "https://script.google.com/macros/s/KODE_ADMIN/exec"
+  adminUrl: "https://script.google.com/macros/s/AKfycbx6mOE_tpXMNHT5HSVttFOs1temSqmxom3MID0je8aU-Y0n9JDkr_Jw0o3KYtrSl_QM5g/exec"
 };
